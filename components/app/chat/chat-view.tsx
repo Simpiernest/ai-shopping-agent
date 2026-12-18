@@ -51,8 +51,16 @@ function subscribeToDesktop(change: () => void) {
   return () => media.removeEventListener("change", change);
 }
 
+function rememberReturnListing(listingId?: Id<"products">) {
+  const url = new URL(window.location.href);
+  if (listingId) url.searchParams.set("listing", listingId);
+  else if (url.searchParams.has("listing")) url.searchParams.delete("listing");
+  else return;
+  window.history.replaceState(null, "", url);
+}
+
 /** Chat and seller listings share a split view on desktop and tabs on mobile. */
-export function ChatView({ conversationId }: { conversationId?: string }) {
+export function ChatView({ conversationId, returnListingId }: { conversationId?: string; returnListingId?: string }) {
   const chat = useAuthedQuery(api.conversations.get, conversationId ? { conversationId } : "skip");
   const router = useRouter();
   const send = useMutation(api.conversations.send);
@@ -60,10 +68,10 @@ export function ChatView({ conversationId }: { conversationId?: string }) {
   const retry = useMutation(api.runs.retry);
   const inspectListing = useAction(api.agent.listingPreview);
   const desktop = useSyncExternalStore(subscribeToDesktop, () => window.matchMedia(desktopScreen).matches, () => false);
-  const [tab, setTab] = useState("chat");
+  const [requestedTab, setTab] = useState<string>();
   const [error, setError] = useState<string>();
   const [areaInput, setAreaInput] = useState("");
-  const [selectedId, setSelectedId] = useState<Id<"products">>();
+  const [selectedId, setSelectedId] = useState<Id<"products"> | null>();
   const [previews, setPreviews] = useState<Partial<Record<Id<"products">, ListingPreview>>>({});
 
   const runId = chat?.latestRunId;
@@ -71,7 +79,10 @@ export function ChatView({ conversationId }: { conversationId?: string }) {
   const latestRun = latestMessage?.run;
   const area = chat?.shoppingArea || "Ghana";
   const defaultId = latestMessage?.productIds?.[0];
-  const selected = chat?.products.find((product) => product._id === (selectedId ?? defaultId));
+  const returnedListing = returnListingId ? chat?.products.find((product) => product._id === returnListingId) : undefined;
+  const activeId = selectedId === undefined ? (returnedListing?._id ?? defaultId) : (selectedId ?? defaultId);
+  const selected = chat?.products.find((product) => product._id === activeId);
+  const tab = requestedTab ?? (returnedListing ? "sellers" : "chat");
   const previewId = latestRun?.status !== "running" && (desktop || tab === "sellers") ? selected?._id : undefined;
   const preview = previewId ? previews[previewId] : undefined;
 
@@ -105,7 +116,8 @@ export function ChatView({ conversationId }: { conversationId?: string }) {
     attempt(async () => {
       const id = await send({ conversationId: chat?._id, text, shoppingArea: areaInput.trim() || undefined });
       setAreaInput("");
-      setSelectedId(undefined);
+      setSelectedId(null);
+      rememberReturnListing();
       if (!chat) router.push(`/chat/${id}`);
     });
 
@@ -114,6 +126,7 @@ export function ChatView({ conversationId }: { conversationId?: string }) {
     onSelectSeller: (product) => {
       setSelectedId(product._id);
       setTab("sellers");
+      rememberReturnListing();
     },
   };
 
@@ -135,6 +148,7 @@ export function ChatView({ conversationId }: { conversationId?: string }) {
       product={selected}
       preview={preview}
       area={area}
+      onContinueCheckout={rememberReturnListing}
       activity={latestRun?.status === "running" ? (latestRun.steps.at(-1)?.label ?? "Starting your search") : undefined}
     />
   );

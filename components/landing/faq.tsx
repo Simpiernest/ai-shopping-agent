@@ -12,7 +12,7 @@ const faqs = [
   },
   {
     q: "How do I place an order?",
-    a: "Select a listing, then open the seller page in Simpi when it’s available. Review stock, delivery and the total before using the seller’s checkout.",
+    a: "Select a listing and choose Continue on seller site to open the seller’s page in the same tab. Use your browser’s Back button to return to the listing.",
   },
   {
     q: "Where do I enter my delivery and payment details?",

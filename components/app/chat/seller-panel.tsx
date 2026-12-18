@@ -1,6 +1,6 @@
 import Image from "next/image";
 import { useEffect, useState } from "react";
-import { ArrowLeft, Globe2, MapPin, Maximize2, Minimize2, Search, Store } from "lucide-react";
+import { ArrowLeft, ArrowRight, Globe2, MapPin, Maximize2, Minimize2, Search, Store } from "lucide-react";
 import type { Product } from "@/components/app/chat/messages";
 import { Button } from "@/components/ui/button";
 import type { ListingPreview } from "@/convex/listingPreview";
@@ -11,12 +11,17 @@ type SellerPanelProps = {
   preview?: ListingPreview;
   activity?: string;
   area: string;
+  onContinueCheckout: (listingId: Product["_id"]) => void;
 };
 
-export function SellerPanel({ product, preview, activity, area }: SellerPanelProps) {
+export function SellerPanel({ product, preview, activity, area, onContinueCheckout }: SellerPanelProps) {
   const [showSeller, setShowSeller] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const domain = product ? new URL(product.url).hostname.replace(/^www\./, "") : undefined;
+  const productUrl = product ? new URL(product.url) : undefined;
+  const domain = productUrl?.hostname.replace(/^www\./, "");
+  const checkoutUrl = productUrl?.protocol === "https:" && !productUrl.username && !productUrl.password
+    ? productUrl.href
+    : undefined;
   const sellerUrl = preview?.availability === "available" ? preview.url : undefined;
   const frameUrl = sellerUrl && typeof window !== "undefined" && new URL(sellerUrl).origin !== window.location.origin
     ? sellerUrl
@@ -39,6 +44,11 @@ export function SellerPanel({ product, preview, activity, area }: SellerPanelPro
     setShowSeller(false);
   }
 
+  function continueCheckout() {
+    if (product) onContinueCheckout(product._id);
+    backToListing();
+  }
+
   return (
     <aside
       className={cn(
@@ -57,13 +67,26 @@ export function SellerPanel({ product, preview, activity, area }: SellerPanelPro
       </header>
       {showingPage && product ? (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2 sm:px-5">
+          <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border px-3 py-2 sm:px-5">
             <Button variant="ghost" size="sm" onClick={backToListing}>
               <ArrowLeft /> Back to listing
             </Button>
-            <Button variant="ghost" size="sm" aria-pressed={expandedPage} onClick={() => setExpanded(!expanded)}>
+            {checkoutUrl && (
+              <Button asChild variant="outline" size="sm" className="ml-auto">
+                <a href={checkoutUrl} target="_self" rel="noreferrer" onClick={continueCheckout}>
+                  Seller checkout <ArrowRight />
+                </a>
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={expandedPage ? "Collapse seller" : "Expand seller"}
+              title={expandedPage ? "Collapse seller" : "Expand seller"}
+              aria-pressed={expandedPage}
+              onClick={() => setExpanded((current) => !current)}
+            >
               {expandedPage ? <Minimize2 /> : <Maximize2 />}
-              {expandedPage ? "Collapse seller" : "Expand seller"}
             </Button>
           </div>
           <iframe
@@ -96,6 +119,18 @@ export function SellerPanel({ product, preview, activity, area }: SellerPanelPro
                     : preview.availability === "restricted" ? "This seller restricts embedded pages."
                     : "The seller page is unavailable in the panel right now."}
                 </p>
+              )}
+              {checkoutUrl && (
+                <div className="space-y-2 border-t border-border pt-4">
+                  <Button asChild variant={frameUrl ? "outline" : "default"} className="w-full sm:w-auto">
+                    <a href={checkoutUrl} target="_self" rel="noreferrer" onClick={continueCheckout}>
+                      Continue on seller site <ArrowRight />
+                    </a>
+                  </Button>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Opens in this tab. Use Back to return. The seller may ask you to add the item again.
+                  </p>
+                </div>
               )}
             </article>
           ) : (
