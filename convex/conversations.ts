@@ -1,5 +1,6 @@
 import { ConvexError, v } from "convex/values";
-import { internalMutation, mutation, query } from "./_generated/server";
+import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import { shoppingAreaIn } from "./shopping";
 import {
   browserState,
   conversationStatus,
@@ -62,6 +63,7 @@ export const get = query({
     return {
       _id: conversationId,
       title: conversation.title,
+      shoppingArea: conversation.shoppingArea,
       status: conversationStatus(latestRun),
       browser: browserState(latestRun, !!user.browserbaseSessionId),
       liveViewUrl: user.liveViewUrl,
@@ -72,21 +74,35 @@ export const get = query({
   },
 });
 
+/** Resolves a stored listing before the seller preview action makes a public request. */
+export const listingForPreview = internalQuery({
+  args: { productId: v.id("products") },
+  handler: async (ctx, { productId }) => {
+    const product = await ctx.db.get("products", productId);
+    if (!product || !(await getOwnedConversation(ctx, await getUser(ctx), product.conversationId))) return null;
+    return { title: product.title, url: product.url, imageUrl: product.imageUrl };
+  },
+});
+
 /** Sends a message (creating the conversation if needed) and starts a run. Returns the conversation id. */
 export const send = mutation({
-  args: { conversationId: v.optional(v.id("conversations")), text: v.string() },
+  args: { conversationId: v.optional(v.id("conversations")), text: v.string(), shoppingArea: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const user = await ensureUser(ctx);
     const text = args.text.trim();
     if (!text) throw new ConvexError("Type a message first.");
     if (text.length > 2000) throw new ConvexError("Keep messages under 2,000 characters.");
+    const explicitArea = args.shoppingArea?.replace(/\s+/g, " ").trim();
+    if (explicitArea && explicitArea.length > 80) throw new ConvexError("Keep the shopping area under 80 characters.");
+    const newArea = explicitArea || shoppingAreaIn(text);
 
     let conversationId = args.conversationId;
     if (conversationId) {
       if (!(await getOwnedConversation(ctx, user, conversationId))) throw new ConvexError("Conversation not found.");
+      if (newArea) await ctx.db.patch("conversations", conversationId, { shoppingArea: newArea });
     } else {
       const title = text.length > 60 ? `${text.slice(0, 57).trimEnd()}…` : text;
-      conversationId = await ctx.db.insert("conversations", { userId: user._id, title, lastMessageAt: Date.now() });
+      conversationId = await ctx.db.insert("conversations", { userId: user._id, title, lastMessageAt: Date.now(), shoppingArea: newArea });
     }
 
     await ctx.db.insert("messages", { conversationId, role: "user", text });

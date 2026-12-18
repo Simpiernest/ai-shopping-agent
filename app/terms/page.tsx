@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { LegalPage } from "@/components/landing/legal-page";
 
-export const metadata: Metadata = { title: "Terms — Aisle" };
+export const metadata: Metadata = { title: "Terms — Simpi" };
 
 export default function TermsPage() {
   return (
@@ -10,8 +10,8 @@ export default function TermsPage() {
       updated="November 28, 2026"
       sections={[
         {
-          heading: "What Aisle does",
-          body: "Aisle gives you an AI agent that browses supported stores in a cloud browser on your behalf. It can search, compare and manage your cart. It never completes a purchase: checkout always happens under your control.",
+          heading: "What Simpi does",
+          body: "Simpi searches public seller listings using your shopping request, area, and budget. You complete purchases directly on the seller’s website.",
         },
         {
           heading: "Your responsibilities",
@@ -23,7 +23,7 @@ export default function TermsPage() {
         },
         {
           heading: "Fair use",
-          body: "Don’t use Aisle to overload stores, get around their protections, or break their terms. We may limit or suspend accounts that do.",
+          body: "Don’t use Simpi to overload stores, get around their protections, or break their terms. We may limit or suspend accounts that do.",
         },
       ]}
     />

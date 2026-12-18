@@ -6,6 +6,25 @@ import { httpAction } from "./_generated/server";
 const http = httpRouter();
 
 http.route({
+  path: "/paystack/webhook",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const signature = request.headers.get("paystack-signature") ?? undefined;
+    const legacySignature = request.headers.get("x-paystack-signature") ?? undefined;
+    if (!signature && !legacySignature) return new Response("Missing signature", { status: 401 });
+    try {
+      const verified = await ctx.runAction(internal.paystack.fulfill, {
+        payload: await request.arrayBuffer(), signature, legacySignature,
+      });
+      return verified ? new Response(null, { status: 200 }) : new Response("Invalid signature", { status: 401 });
+    } catch (error) {
+      console.error("Paystack webhook processing failed", error instanceof Error && !(error instanceof SyntaxError) ? error.name : "Invalid payload");
+      return new Response("Webhook processing failed", { status: 503 });
+    }
+  }),
+});
+
+http.route({
   path: "/stripe/webhook",
   method: "POST",
   handler: httpAction(async (ctx, request) => {

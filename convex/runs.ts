@@ -90,6 +90,7 @@ export const job = internalQuery({
   handler: async (ctx, { runId }) => {
     const run = await ctx.db.get("runs", runId);
     if (!run) return null;
+    const conversation = await ctx.db.get("conversations", run.conversationId);
     const user = await ctx.db.get("users", run.userId);
     let query = "";
     for await (const m of ctx.db.query("messages").withIndex("by_conversation", (q) => q.eq("conversationId", run.conversationId)).order("desc")) {
@@ -103,6 +104,7 @@ export const job = internalQuery({
     return {
       status: run.status,
       query,
+      shoppingArea: conversation?.shoppingArea,
       product: product && { title: product.title, url: product.url },
       browserbaseSessionId: user?.browserbaseSessionId,
       contextId: user?.browserbaseContextId,
@@ -121,32 +123,6 @@ export const attachBrowser = internalMutation({
       liveViewUrl: args.liveViewUrl,
       browserbaseContextId: args.contextId,
     });
-  },
-});
-
-export const saveProducts = internalMutation({
-  args: {
-    runId: v.id("runs"),
-    products: v.array(
-      v.object({
-        retailerProductId: v.string(),
-        title: v.string(),
-        price: v.number(),
-        imageUrl: v.string(),
-        url: v.string(),
-        rating: v.optional(v.number()),
-        reviewCount: v.optional(v.number()),
-      }),
-    ),
-  },
-  handler: async (ctx, args) => {
-    const run = await ctx.db.get("runs", args.runId);
-    if (!run) return [];
-    return await Promise.all(
-      args.products.map((p) =>
-        ctx.db.insert("products", { ...p, conversationId: run.conversationId, runId: run._id, retailer: "target", currency: "USD" }),
-      ),
-    );
   },
 });
 
@@ -187,6 +163,12 @@ export const finish = internalMutation({
     status: v.optional(v.union(v.literal("completed"), v.literal("failed"))),
     error: v.optional(v.string()),
     usage: v.optional(v.object({ tokensIn: v.number(), tokensOut: v.number(), browserSeconds: v.number() })),
+    listings: v.optional(v.array(v.object({
+      url: v.string(),
+      title: v.string(),
+      price: v.union(v.number(), v.null()),
+      description: v.string(),
+    }))),
     reply: v.optional(
       v.object({
         text: v.string(),
@@ -212,7 +194,21 @@ export const finish = internalMutation({
     await finishRun(ctx, run, args.status, args.error);
     if (args.reply) {
       const message = await ctx.db.query("messages").withIndex("by_run", (q) => q.eq("runId", run._id)).first();
-      if (message) await ctx.db.patch("messages", message._id, args.reply);
+      if (!message) return;
+      const productIds = args.status === "completed" && args.listings
+        ? await Promise.all(args.listings.map((listing) =>
+          ctx.db.insert("products", {
+            ...listing,
+            conversationId: run.conversationId,
+            runId: run._id,
+            retailer: "web",
+            retailerProductId: listing.url,
+            currency: "GHS",
+            imageUrl: "",
+          }),
+        ))
+        : args.reply.productIds;
+      await ctx.db.patch("messages", message._id, { ...args.reply, productIds });
     }
   },
 });

@@ -16,7 +16,7 @@ type Props = {
   placeholder?: string;
 };
 
-export function Composer({ running, onSend, onStop, placeholder = "Ask your agent to find something…" }: Props) {
+export function Composer({ running, onSend, onStop, placeholder = "What do you want to buy?" }: Props) {
   const [text, setText] = useState("");
   const usage = useAuthedQuery(api.users.me, {});
 
@@ -59,7 +59,7 @@ export function Composer({ running, onSend, onStop, placeholder = "Ask your agen
           if (e.key === "Enter" && !e.shiftKey) submit(e);
         }}
         rows={1}
-        placeholder={running ? "Your agent is browsing…" : placeholder}
+        placeholder={running ? "Searching seller listings…" : placeholder}
         aria-label="Message your agent"
         className="field-sizing-content max-h-40 min-h-9 flex-1 resize-none bg-transparent py-2 text-sm outline-none placeholder:text-muted-foreground"
       />

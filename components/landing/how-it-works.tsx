@@ -5,17 +5,17 @@ const steps = [
   {
     icon: MessageSquareText,
     title: "Ask",
-    body: "Describe what you want in plain English: budget, brand, must-haves, deal-breakers.",
+    body: "Describe what you want, where you’re shopping, and how much you can spend.",
   },
   {
     icon: MousePointerClick,
-    title: "Watch",
-    body: "Your agent opens a real browser, searches the store, reads listings and reviews, and compares them live.",
+    title: "Search",
+    body: "Simpi finds public seller listings in Ghana and checks their published prices against your budget.",
   },
   {
     icon: ShoppingCart,
-    title: "Decide",
-    body: "Get a shortlist with prices, ratings and links. Say “add the second one” and it’s in your cart.",
+    title: "Order",
+    body: "Open a listing to confirm the price, check delivery, and order directly from the seller.",
   },
 ];
 
@@ -25,7 +25,7 @@ export function HowItWorks() {
       <SectionHeading
         title={
           <>
-            Three steps. <span className="text-chrome">Zero tabs.</span>
+            From request <span className="text-chrome">to seller.</span>
           </>
         }
       />

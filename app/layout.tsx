@@ -18,9 +18,9 @@ const montserrat = Montserrat({
 });
 
 export const metadata: Metadata = {
-  title: "Aisle — Your personal AI shopping agent",
+  title: "Simpi — Your personal AI shopping agent",
   description:
-    "Aisle opens a real browser, searches Target for you, compares the options and adds the best pick to your cart while you watch every click.",
+    "Find food, clothing, and more from Ghanaian sellers. Tell Simpi your shopping area and cedi budget, then open the seller’s listing to order.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

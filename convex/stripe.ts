@@ -13,37 +13,14 @@ function env(name: string) {
 
 const stripe = () => new Stripe(env("STRIPE_SECRET_KEY"));
 
-/** Starts Stripe Checkout for Pro and returns the URL to redirect to. */
-export const createCheckout = action({
-  args: { interval: v.union(v.literal("month"), v.literal("year")) },
-  handler: async (ctx, args): Promise<string> => {
-    const user = await ctx.runMutation(internal.users.ensureForBilling, {});
-    if (user.plan === "pro") throw new ConvexError("You're already on Pro.");
-
-    let customerId = user.stripeCustomerId;
-    if (!customerId) {
-      const customer = await stripe().customers.create({ email: user.email, metadata: { userId: user._id } });
-      customerId = customer.id;
-      await ctx.runMutation(internal.users.setStripeCustomer, { userId: user._id, customerId });
-    }
-
-    const session = await stripe().checkout.sessions.create({
-      mode: "subscription",
-      customer: customerId,
-      line_items: [{ price: env(args.interval === "year" ? "STRIPE_PRICE_YEARLY" : "STRIPE_PRICE_MONTHLY"), quantity: 1 }],
-      success_url: `${env("SITE_URL")}/settings`,
-      cancel_url: `${env("SITE_URL")}/settings`,
-    });
-    return session.url!;
-  },
-});
-
-/** Opens the Stripe Customer Portal (change plan, cancel, invoices). */
+/** Opens the Stripe Customer Portal for existing Stripe subscriptions. */
 export const createPortal = action({
   args: {},
   handler: async (ctx): Promise<string> => {
     const user = await ctx.runMutation(internal.users.ensureForBilling, {});
-    if (!user.stripeCustomerId) throw new ConvexError("You don't have a billing account yet.");
+    if (!user.stripeCustomerId || !user.stripeSubscriptionId || user.paystackCode) {
+      throw new ConvexError("You don't have a Stripe subscription to manage.");
+    }
     const session = await stripe().billingPortal.sessions.create({
       customer: user.stripeCustomerId,
       return_url: `${env("SITE_URL")}/settings`,

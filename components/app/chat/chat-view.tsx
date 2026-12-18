@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMutation } from "convex/react";
-import { Hand, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { useAction, useMutation } from "convex/react";
+import { MapPin, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import type { BrowserState, ConversationStatus } from "@/convex/lib";
+import type { ConversationStatus } from "@/convex/lib";
+import type { ListingPreview } from "@/convex/listingPreview";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,34 +32,59 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { StatusBadge, StatusDot } from "@/components/app/status";
 import { Composer } from "@/components/app/chat/composer";
-import { LiveBrowser } from "@/components/app/chat/live-browser";
+import { SellerPanel } from "@/components/app/chat/seller-panel";
 import { MessageItem, type Chat, type MessageActions } from "@/components/app/chat/messages";
 import { errorMessage, useAuthedQuery } from "@/lib/convex";
 
 const promptSuggestions = [
-  "Find wireless headphones under $150",
-  "Compare the best-rated air fryers",
-  "A birthday gift for a 10-year-old, around $40",
-  "Restock my usual paper towels",
+  "Jollof rice with chicken in Accra under 200 cedis",
+  "Fresh pineapple delivered in Accra",
+  "Men’s polo shirt in Kumasi under GH₵150",
+  "Wireless headphones in Ghana under GH₵350",
 ];
 
-/**
- * One conversation: chat on the left, live browser on the right (tabs on mobile).
- * Without an id it's a new chat; the first message creates the conversation.
- */
+const desktopScreen = "(min-width: 64rem)";
+
+function subscribeToDesktop(change: () => void) {
+  const media = window.matchMedia(desktopScreen);
+  media.addEventListener("change", change);
+  return () => media.removeEventListener("change", change);
+}
+
+/** Chat and seller listings share a split view on desktop and tabs on mobile. */
 export function ChatView({ conversationId }: { conversationId?: string }) {
   const chat = useAuthedQuery(api.conversations.get, conversationId ? { conversationId } : "skip");
-  const me = useAuthedQuery(api.users.me, {});
   const router = useRouter();
   const send = useMutation(api.conversations.send);
   const stop = useMutation(api.runs.stop);
-  const takeControl = useMutation(api.runs.takeControl);
-  const handBack = useMutation(api.runs.handBack);
   const retry = useMutation(api.runs.retry);
-  const addToCart = useMutation(api.runs.addToCart);
-  const closeBrowser = useMutation(api.runs.closeBrowser);
+  const inspectListing = useAction(api.agent.listingPreview);
+  const desktop = useSyncExternalStore(subscribeToDesktop, () => window.matchMedia(desktopScreen).matches, () => false);
   const [tab, setTab] = useState("chat");
   const [error, setError] = useState<string>();
+  const [areaInput, setAreaInput] = useState("");
+  const [selectedId, setSelectedId] = useState<Id<"products">>();
+  const [previews, setPreviews] = useState<Partial<Record<Id<"products">, ListingPreview>>>({});
+
+  const runId = chat?.latestRunId;
+  const latestMessage = chat?.messages.findLast((m) => m.runId && m.runId === runId);
+  const latestRun = latestMessage?.run;
+  const area = chat?.shoppingArea || "Ghana";
+  const defaultId = latestMessage?.productIds?.[0];
+  const selected = chat?.products.find((product) => product._id === (selectedId ?? defaultId));
+  const previewId = latestRun?.status !== "running" && (desktop || tab === "sellers") ? selected?._id : undefined;
+  const preview = previewId ? previews[previewId] : undefined;
+
+  useEffect(() => {
+    if (!previewId || preview) return;
+    let active = true;
+    void inspectListing({ productId: previewId })
+      .catch((): ListingPreview => ({ availability: "unavailable" }))
+      .then((result) => {
+        if (active) setPreviews((current) => ({ ...current, [previewId]: result }));
+      });
+    return () => { active = false; };
+  }, [inspectListing, previewId, preview]);
 
   if (conversationId && chat === undefined) return <ChatSkeleton />;
   if (conversationId && chat === null) return <ConversationNotFound />;
@@ -75,50 +101,41 @@ export function ChatView({ conversationId }: { conversationId?: string }) {
     }
   }
 
-  const runId = chat?.latestRunId;
-  // A new chat has no conversation yet, but the user's browser may still be open.
-  const liveViewUrl = chat?.liveViewUrl ?? (me && "liveViewUrl" in me ? me.liveViewUrl : undefined);
-  const browser: BrowserState = chat?.browser ?? (liveViewUrl ? "idle" : "asleep");
-  const latestRun = chat?.messages.findLast((m) => m.runId === runId)?.run;
-
   const onSend = (text: string) =>
     attempt(async () => {
-      const id = await send({ conversationId: chat?._id, text });
+      const id = await send({ conversationId: chat?._id, text, shoppingArea: areaInput.trim() || undefined });
+      setAreaInput("");
+      setSelectedId(undefined);
       if (!chat) router.push(`/chat/${id}`);
     });
 
-  const onTakeControl = () => {
-    if (runId) void attempt(() => takeControl({ runId }));
-    setTab("browser");
-  };
-
   const actions: MessageActions = {
-    onTakeControl,
     onRetry: () => chat && void attempt(() => retry({ conversationId: chat._id })),
-    // Browser integration: open Target checkout in the live view, under the user's control.
-    onCheckout: () => setTab("browser"),
-    onAddToCart: (product) => void attempt(() => addToCart({ productId: product._id })),
+    onSelectSeller: (product) => {
+      setSelectedId(product._id);
+      setTab("sellers");
+    },
   };
 
   const chatPanel = (
     <ChatPanel
       chat={chat ?? undefined}
-      browser={browser}
       error={error}
       actions={actions}
       onSend={onSend}
       onStop={() => runId && void attempt(() => stop({ runId }))}
+      area={area}
+      areaInput={areaInput}
+      onAreaChange={setAreaInput}
     />
   );
-  const liveBrowser = (
-    <LiveBrowser
-      state={browser}
-      activity={latestRun?.status === "running" ? latestRun.steps.at(-1)?.label : undefined}
-      helpRequest={latestRun?.helpRequest}
-      liveViewUrl={liveViewUrl}
-      onTakeControl={onTakeControl}
-      onHandBack={() => runId && void attempt(() => handBack({ runId }))}
-      onClose={() => void attempt(() => closeBrowser({}))}
+  const sellerPanel = (
+    <SellerPanel
+      key={selected?._id}
+      product={selected}
+      preview={preview}
+      area={area}
+      activity={latestRun?.status === "running" ? (latestRun.steps.at(-1)?.label ?? "Starting your search") : undefined}
     />
   );
 
@@ -132,29 +149,27 @@ export function ChatView({ conversationId }: { conversationId?: string }) {
           </ResizablePanel>
           <ResizableHandle withHandle />
           <ResizablePanel defaultSize="56" minSize="36">
-            {liveBrowser}
+            {desktop && sellerPanel}
           </ResizablePanel>
         </ResizablePanelGroup>
       </div>
 
-      {/* Mobile and tablet: Chat / Browser tabs */}
+      {/* Mobile and tablet */}
       <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 gap-0 lg:hidden">
         <div className="border-b border-border px-3 py-2">
           <TabsList className="grid w-full grid-cols-2">
             <TabsTrigger value="chat">Chat</TabsTrigger>
-            <TabsTrigger value="browser" className="gap-2">
-              Browser
-              {(browser === "agent" || browser === "waiting") && (
-                <StatusDot status={browser === "agent" ? "running" : "paused"} />
-              )}
+            <TabsTrigger value="sellers" className="gap-2">
+              Sellers
+              {latestRun?.status === "running" && <StatusDot status="running" />}
             </TabsTrigger>
           </TabsList>
         </div>
         <TabsContent value="chat" className="min-h-0 flex-1">
           {chatPanel}
         </TabsContent>
-        <TabsContent value="browser" className="min-h-0 flex-1">
-          {liveBrowser}
+        <TabsContent value="sellers" className="min-h-0 flex-1">
+          {!desktop && sellerPanel}
         </TabsContent>
       </Tabs>
     </>
@@ -163,18 +178,19 @@ export function ChatView({ conversationId }: { conversationId?: string }) {
 
 type ChatPanelProps = {
   chat?: Chat;
-  browser: BrowserState;
   error?: string;
   actions: MessageActions;
   onSend: (text: string) => Promise<boolean>;
   onStop: () => void;
+  area: string;
+  areaInput: string;
+  onAreaChange: (value: string) => void;
 };
 
-function ChatPanel({ chat, browser, error, actions, onSend, onStop }: ChatPanelProps) {
+function ChatPanel({ chat, error, actions, onSend, onStop, area, areaInput, onAreaChange }: ChatPanelProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const messages = chat?.messages ?? [];
   const status: ConversationStatus = chat?.status ?? "idle";
-  const userInControl = browser === "user";
   const products = new Map(chat?.products.map((p) => [p._id, p]));
 
   // Keep the newest message in view.
@@ -186,14 +202,7 @@ function ChatPanel({ chat, browser, error, actions, onSend, onStop }: ChatPanelP
     <div className="flex h-full flex-col">
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-5">
         <h1 className="min-w-0 flex-1 truncate text-sm font-medium">{chat?.title ?? "New chat"}</h1>
-        {userInControl ? (
-          <span className="flex items-center gap-2 rounded-full border border-white/10 px-2.5 py-1 text-xs font-medium text-brand">
-            <Hand className="size-3" />
-            You’re in control
-          </span>
-        ) : (
-          <StatusBadge status={status} />
-        )}
+        <StatusBadge status={status} />
         {chat && <ConversationMenu conversationId={chat._id} title={chat.title} />}
       </header>
 
@@ -216,8 +225,19 @@ function ChatPanel({ chat, browser, error, actions, onSend, onStop }: ChatPanelP
       </div>
 
       <div className="mx-auto w-full max-w-2xl px-4 pb-4">
-        <Composer running={status === "running" && !userInControl} onSend={onSend} onStop={onStop} />
-        {error && <p className="mt-2 px-1 text-xs text-red-300">{error}</p>}
+        <label className="mb-2 flex w-fit max-w-full items-center gap-2 rounded-xl border border-white/10 bg-surface px-3 text-xs text-muted-foreground focus-within:border-white/25">
+          <MapPin className="size-3.5 shrink-0 text-brand" />
+          Shopping area
+          <input
+            value={areaInput}
+            onChange={(event) => onAreaChange(event.target.value)}
+            placeholder={area}
+            maxLength={80}
+            className="h-8 w-28 min-w-0 bg-transparent text-foreground outline-none placeholder:text-muted-foreground sm:w-36"
+          />
+        </label>
+        <Composer running={status === "running"} onSend={onSend} onStop={onStop} />
+        {error && <p role="alert" className="mt-2 px-1 text-xs text-red-300">{error}</p>}
       </div>
     </div>
   );
@@ -290,7 +310,7 @@ function ConversationMenu({ conversationId, title }: { conversationId: Id<"conve
           <AlertDialogHeader>
             <AlertDialogTitle>Delete this conversation?</AlertDialogTitle>
             <AlertDialogDescription>
-              Its messages and product results are deleted for good. Your Target cart isn’t affected.
+              Its messages and product results are deleted for good.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -319,7 +339,7 @@ function EmptyState({ onPick }: { onPick: (text: string) => void }) {
         What are we <span className="text-chrome">shopping for?</span>
       </h2>
       <p className="mt-3 max-w-sm text-sm text-muted-foreground">
-        Your agent searches Target in a real browser you can watch live.
+        Tell Simpi what you want, your budget in cedis, and where you’re shopping.
       </p>
       <div className="mt-8 grid w-full max-w-lg gap-2 sm:grid-cols-2">
         {promptSuggestions.map((prompt) => (

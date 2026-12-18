@@ -10,6 +10,25 @@ export const runStatus = v.union(
 );
 
 export const cartItem = v.object({ productId: v.id("products"), quantity: v.number() });
+export const billingInterval = v.union(v.literal("month"), v.literal("year"));
+export const paystackCheckout = v.object({
+  reference: v.string(),
+  planId: v.number(),
+  planCode: v.string(),
+  interval: billingInterval,
+  amount: v.number(),
+  currency: v.string(),
+  email: v.string(),
+  startedAt: v.number(),
+  url: v.optional(v.string()),
+});
+export const paystackSubscription = v.object({
+  code: v.string(),
+  interval: billingInterval,
+  amount: v.number(),
+  currency: v.string(),
+  statusCheckedAt: v.number(),
+});
 
 export default defineSchema({
   users: defineTable({
@@ -18,6 +37,8 @@ export default defineSchema({
     plan: v.union(v.literal("free"), v.literal("pro")),
     stripeCustomerId: v.optional(v.string()),
     stripeSubscriptionId: v.optional(v.string()),
+    paystackCheckout: v.optional(paystackCheckout),
+    paystackSubscription: v.optional(paystackSubscription),
     subscriptionStatus: v.optional(v.string()),
     currentPeriodStart: v.optional(v.number()),
     currentPeriodEnd: v.optional(v.number()),
@@ -28,12 +49,15 @@ export default defineSchema({
     liveViewUrl: v.optional(v.string()),
   })
     .index("by_clerkId", ["clerkId"])
-    .index("by_stripeCustomerId", ["stripeCustomerId"]),
+    .index("by_stripeCustomerId", ["stripeCustomerId"])
+    .index("by_paystackReference", ["paystackCheckout.reference"])
+    .index("by_paystackCode", ["paystackSubscription.code"]),
 
   conversations: defineTable({
     userId: v.id("users"),
     title: v.string(),
     lastMessageAt: v.number(),
+    shoppingArea: v.optional(v.string()),
   }).index("by_user_lastMessageAt", ["userId", "lastMessageAt"]),
 
   messages: defineTable({
@@ -86,13 +110,14 @@ export default defineSchema({
   products: defineTable({
     conversationId: v.id("conversations"),
     runId: v.id("runs"),
-    retailer: v.literal("target"),
+    retailer: v.union(v.literal("target"), v.literal("web")),
     retailerProductId: v.string(),
     title: v.string(),
-    price: v.number(),
+    price: v.union(v.number(), v.null()),
     currency: v.string(),
     imageUrl: v.string(),
     url: v.string(),
+    description: v.optional(v.string()),
     rating: v.optional(v.number()),
     reviewCount: v.optional(v.number()),
     specs: v.optional(v.record(v.string(), v.string())),

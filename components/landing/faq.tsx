@@ -4,23 +4,23 @@ import { SectionHeading } from "./section-heading";
 const faqs = [
   {
     q: "What can the agent actually do?",
-    a: "It searches the store, reads listings and reviews, compares options, and adds, removes or updates items in your cart. You can ask follow-ups like “compare the first two” or “find something cheaper”.",
+    a: "Simpi searches public listings for the item you describe. It uses the area you enter and prioritises listings with cedi prices within your budget.",
   },
   {
     q: "Which stores are supported?",
-    a: "Target.com today. We’re focusing on making one store work really well before adding more retailers.",
+    a: "Results can include Ghanaian shops, restaurant menus, delivery platforms, and marketplaces. Coverage depends on the public listings available for your item and area.",
   },
   {
-    q: "Will it buy things without asking me?",
-    a: "No. The agent never enters checkout. When you’re ready, you take over the live browser and complete the purchase yourself.",
+    q: "How do I place an order?",
+    a: "Select a listing, then open the seller page in Simpi when it’s available. Review stock, delivery and the total before using the seller’s checkout.",
   },
   {
-    q: "Do you see my store password?",
-    a: "No. If you choose to sign in to the store, you type directly into the live browser. Your session is kept in an isolated browser profile that you can reset anytime from settings.",
+    q: "Where do I enter my delivery and payment details?",
+    a: "Enter those details on the seller’s own checkout page.",
   },
   {
     q: "What counts as an agent run?",
-    a: "One request that sends your agent browsing. Quick chat replies that don’t open the browser are free, and runs that fail on our side don’t count.",
+    a: "A request that starts browsing uses a run. Searches that fail without results are free.",
   },
   {
     q: "Can I cancel anytime?",

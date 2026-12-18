@@ -5,7 +5,7 @@ import { PageShell } from "@/components/landing/page-shell";
 import { Pricing } from "@/components/landing/pricing";
 
 export const metadata: Metadata = {
-  title: "Pricing — Aisle",
+  title: "Pricing — Simpi",
   description: "Start free with 10 agent runs a month. Upgrade to Pro for 200 runs.",
 };
 

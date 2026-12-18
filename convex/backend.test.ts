@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { createHmac } from "node:crypto";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
@@ -10,7 +11,11 @@ const modules = import.meta.glob("./**/*.ts");
 
 // Scheduled functions (the agent, the watchdog) only run when a test advances timers.
 beforeEach(() => void vi.useFakeTimers());
-afterEach(() => void vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
 function setup() {
   const t = convexTest(schema, modules);
@@ -83,6 +88,28 @@ test("one active run per user; a new message replaces a run waiting on the user"
   expect(runs.map((r) => r.status)).toEqual(["cancelled", "running"]);
 });
 
+test("shopping results are saved with the reply and discarded if the user stopped the run", async () => {
+  const { t, sarah, latestRun } = setup();
+  const conversationId = await sarah.mutation(api.conversations.send, {
+    text: "jollof rice with chicken near Accra under 100 cedis",
+  });
+  const first = await latestRun(conversationId);
+  const listings = [{ title: "Jollof rice with chicken", url: "https://food.com.gh/jollof", price: 45, description: "Accra pickup" }];
+  const reply = { text: "Found a listing." };
+  await sarah.mutation(api.runs.stop, { runId: first._id });
+  await t.mutation(internal.runs.finish, { runId: first._id, status: "completed", reply, listings });
+  expect((await sarah.query(api.conversations.get, { conversationId }))?.products).toEqual([]);
+
+  await sarah.mutation(api.runs.retry, { conversationId });
+  const second = await latestRun(conversationId);
+  await t.mutation(internal.runs.step, { runId: second._id, kind: "search", label: "Searching Accra" });
+  await t.mutation(internal.runs.finish, { runId: second._id, status: "completed", reply, listings });
+  const chat = await sarah.query(api.conversations.get, { conversationId });
+  expect(chat?.shoppingArea).toBe("Accra");
+  expect(chat?.products).toMatchObject([{ ...listings[0], currency: "GHS", retailer: "web" }]);
+  expect(chat?.messages.at(-1)).toMatchObject({ ...reply, productIds: [chat?.products[0]._id] });
+});
+
 test("ownership: other users can't see or control your conversation", async () => {
   const { sarah, lee, latestRun } = setup();
   const c = await sarah.mutation(api.conversations.send, { text: "headphones" });
@@ -97,6 +124,14 @@ test("ownership: other users can't see or control your conversation", async () =
   const chat = await sarah.query(api.conversations.get, { conversationId: c });
   expect(chat?.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
   expect(await sarah.query(api.conversations.get, { conversationId: "not-an-id" })).toBeNull();
+});
+
+test("seller preview data is only available to the listing's owner", async () => {
+  const { sarah, lee, latestRun, addProduct } = setup();
+  const conversationId = await sarah.mutation(api.conversations.send, { text: "headphones" });
+  const productId = await addProduct(conversationId, (await latestRun(conversationId))._id);
+  expect(await sarah.query(internal.conversations.listingForPreview, { productId })).toMatchObject({ title: "Nova ANC" });
+  expect(await lee.query(internal.conversations.listingForPreview, { productId })).toBeNull();
 });
 
 test("takeover: the agent pauses at its next step, hand back resumes, help requests wait for the user", async () => {
@@ -159,7 +194,7 @@ test("deleting a conversation, then the account, leaves nothing behind", async (
 test("stripe sync: the plan follows the latest subscription, and repeats are harmless", async () => {
   const { t, sarah } = setup();
   const { _id: userId } = await sarah.mutation(internal.users.ensureForBilling, {});
-  await t.mutation(internal.users.setStripeCustomer, { userId, customerId: "cus_1" });
+  await t.run(ctx => ctx.db.patch("users", userId, { stripeCustomerId: "cus_1" }));
   const start = Date.now();
   const sub = { id: "sub_1", status: "active", currentPeriodStart: start, currentPeriodEnd: addMonths(start, 12) }; // yearly
 
@@ -170,6 +205,89 @@ test("stripe sync: the plan follows the latest subscription, and repeats are har
 
   await t.mutation(internal.users.syncSubscription, { customerId: "cus_1", subscription: { ...sub, status: "canceled" } });
   expect(await sarah.query(api.users.me, {})).toMatchObject({ plan: "free", limit: 10 });
+});
+
+test("Paystack uses the selected plan's currency and activates only after a verified payment", async () => {
+  const { t } = setup();
+  const email = "sarah@example.com";
+  const sarah = t.withIdentity({ subject: "paystack_sarah", email });
+  vi.setSystemTime(new Date("2026-12-17T12:00:00.000Z"));
+  const now = Date.now();
+  const renewalStart = addMonths(now, 1);
+  const renewalEnd = addMonths(now, 2);
+  vi.stubEnv("PAYSTACK_SECRET_KEY", "sk_test_fixture");
+  vi.stubEnv("PAYSTACK_WEBHOOK_SIGNING_SECRET", "whsec_fixture");
+  vi.stubEnv("PAYSTACK_PLAN_MONTHLY", "PLN_month");
+  vi.stubEnv("PAYSTACK_PLAN_YEARLY", "PLN_year");
+  vi.stubEnv("SITE_URL", "https://simpi.example.com");
+  let reference = "";
+  let paidAmount = 400_000;
+  const subscription = {
+    subscription_code: "SUB_fixture", status: "active", email_token: "fixture",
+    createdAt: new Date(now).toISOString(), next_payment_date: new Date(addMonths(now, 1)).toISOString(),
+    customer: { id: 17 }, plan: { id: 31 },
+  };
+  const fetchPaystack = vi.fn(async (url: string, init?: RequestInit) => {
+    const { pathname, searchParams } = new URL(url);
+    const response = (data: unknown) => Response.json({ status: true, data });
+    if (pathname === "/plan/PLN_month") return response({ id: 31, plan_code: "PLN_month", interval: "monthly", amount: 500_000, currency: "NGN" });
+    if (pathname === "/plan/PLN_year") return response({ id: 32, plan_code: "PLN_year", interval: "annually", amount: 5_000_000, currency: "NGN" });
+    if (pathname === "/transaction/initialize") {
+      const body = JSON.parse(String(init?.body));
+      expect(body).toMatchObject({ email, plan: "PLN_month", amount: "500000", currency: "NGN", callback_url: "https://simpi.example.com/settings" });
+      reference = body.reference;
+      return response({ reference, authorization_url: "https://checkout.paystack.com/fixture" });
+    }
+    if (pathname === `/transaction/verify/${reference}`) {
+      return response({ reference, status: "success", amount: paidAmount, currency: "NGN", paid_at: new Date(now).toISOString(), customer: { id: 17, email } });
+    }
+    if (pathname === "/transaction/verify/renewal-fixture") {
+      return response({ reference: "renewal-fixture", status: "success", amount: 500_000, currency: "NGN", paid_at: new Date(renewalStart).toISOString(), customer: { id: 17, email } });
+    }
+    if (pathname === "/subscription") {
+      expect(searchParams.get("customer")).toBe("17");
+      expect(searchParams.get("plan")).toBe("31");
+      return response([subscription]);
+    }
+    if (pathname === "/subscription/SUB_fixture/manage/link") return response({ link: "https://paystack.com/manage/subscriptions/fixture" });
+    if (pathname === "/subscription/SUB_fixture") return response(subscription);
+    throw new Error(`Unexpected request ${pathname}`);
+  });
+  vi.stubGlobal("fetch", fetchPaystack);
+
+  expect(await t.action(api.paystack.getPlans, {})).toEqual({ month: { amount: 500_000, currency: "NGN" }, year: { amount: 5_000_000, currency: "NGN" } });
+  await expect(sarah.action(api.paystack.createCheckout, { interval: "month", amount: 5_000, currency: "NGN" })).rejects.toThrow("The price changed");
+  expect(await sarah.action(api.paystack.createCheckout, { interval: "month", amount: 500_000, currency: "NGN" })).toBe("https://checkout.paystack.com/fixture");
+
+  function sendEvent(event: string, data: unknown, secondsAgo = 0) {
+    const body = JSON.stringify({ event, data });
+    const timestamp = Math.floor(Date.now() / 1000) - secondsAgo;
+    const digest = createHmac("sha512", "whsec_fixture").update(`${timestamp}.${body}`).digest("hex");
+    return t.fetch("/paystack/webhook", { method: "POST", body, headers: { "Paystack-Signature": `t=${timestamp},v1=whk_fixture:${digest}` } });
+  }
+
+  expect((await sendEvent("charge.success", { reference }, 301)).status).toBe(401);
+  expect((await sendEvent("charge.success", { reference })).status).toBe(503);
+  expect(await sarah.query(api.users.billing, {})).toMatchObject({ plan: "free", canUpgrade: true });
+
+  paidAmount = 500_000;
+  expect((await sendEvent("charge.success", { reference })).status).toBe(200);
+  expect((await sendEvent("charge.success", { reference })).status).toBe(200);
+  expect(await sarah.query(api.users.billing, {})).toMatchObject({ plan: "pro", canUpgrade: false, hasPaystackSubscription: true });
+  expect(await sarah.action(api.paystack.createPortal, {})).toBe("https://paystack.com/manage/subscriptions/fixture");
+  await expect(t.withIdentity({ subject: "different_user" }).action(api.paystack.createPortal, {})).rejects.toThrow("don't have a Paystack subscription");
+
+  vi.setSystemTime(renewalStart);
+  subscription.next_payment_date = new Date(renewalEnd).toISOString();
+  const renewal = { subscription, paid: true, transaction: { reference: "renewal-fixture", status: "success" } };
+  expect((await sendEvent("invoice.update", renewal)).status).toBe(200);
+  expect((await sendEvent("invoice.update", renewal)).status).toBe(200);
+
+  subscription.status = "non-renewing";
+  expect((await sendEvent("subscription.not_renew", { subscription_code: subscription.subscription_code })).status).toBe(200);
+  expect(await sarah.query(api.users.me, {})).toMatchObject({ plan: "pro" });
+  vi.setSystemTime(renewalEnd + 1);
+  expect(await sarah.query(api.users.billing, {})).toMatchObject({ plan: "free", canUpgrade: true });
 });
 
 test("free periods restart monthly from signup, clamped to short months", () => {

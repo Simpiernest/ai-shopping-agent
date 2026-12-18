@@ -96,7 +96,7 @@ export function Footer() {
         </nav>
       </div>
 
-      <p className="mt-auto pb-8 text-center text-xs text-foreground/60">© 2026 Aisle. All rights reserved.</p>
+      <p className="mt-auto pb-8 text-center text-xs text-foreground/60">© 2026 Simpi. All rights reserved.</p>
     </footer>
   );
 }

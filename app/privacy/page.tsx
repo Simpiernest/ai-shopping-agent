@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { LegalPage } from "@/components/landing/legal-page";
 
-export const metadata: Metadata = { title: "Privacy — Aisle" };
+export const metadata: Metadata = { title: "Privacy — Simpi" };
 
 export default function PrivacyPage() {
   return (
@@ -14,8 +14,8 @@ export default function PrivacyPage() {
           body: "Your account details, your conversations with your agent, and the products it found for you. Payments are handled by our payment provider; we never see your card details.",
         },
         {
-          heading: "Store sign-ins",
-          body: "If you sign in to a store, you type directly into the live browser. We never see or store your password. Your session is kept in an isolated browser profile that you can reset anytime from settings.",
+          heading: "Shopping searches",
+          body: "Simpi uses your shopping request and the area you provide to search public listings. Enter merchant sign-in, delivery, and payment details on the seller’s own website.",
         },
         {
           heading: "Deleting your data",

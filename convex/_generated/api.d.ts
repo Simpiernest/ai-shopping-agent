@@ -12,6 +12,8 @@ import type * as agent from "../agent.js";
 import type * as conversations from "../conversations.js";
 import type * as http from "../http.js";
 import type * as lib from "../lib.js";
+import type * as paystack from "../paystack.js";
+import type * as paystackState from "../paystackState.js";
 import type * as runs from "../runs.js";
 import type * as stripe from "../stripe.js";
 import type * as users from "../users.js";
@@ -27,6 +29,8 @@ declare const fullApi: ApiFromModules<{
   conversations: typeof conversations;
   http: typeof http;
   lib: typeof lib;
+  paystack: typeof paystack;
+  paystackState: typeof paystackState;
   runs: typeof runs;
   stripe: typeof stripe;
   users: typeof users;

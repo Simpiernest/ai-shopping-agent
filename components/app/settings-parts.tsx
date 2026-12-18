@@ -44,43 +44,46 @@ export function AccountRow() {
   );
 }
 
-/** Upgrade on Free; the Stripe Customer Portal on Pro. */
+/** New subscriptions use Paystack. Existing Stripe subscribers keep their billing portal. */
 export function PlanActions() {
-  const usage = useAuthedQuery(api.users.me, {});
-  const createPortal = useAction(api.stripe.createPortal);
+  const billing = useAuthedQuery(api.users.billing, {});
+  const openPaystack = useAction(api.paystack.createPortal);
+  const openStripe = useAction(api.stripe.createPortal);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
-  if (!usage) return null;
-
-  if (usage.plan === "free") {
-    return (
-      <UpgradeDialog>
-        <Button className="gap-2">
-          <Sparkles />
-          Upgrade to Pro
-        </Button>
-      </UpgradeDialog>
-    );
-  }
+  if (!billing) return null;
 
   return (
     <div className="text-right">
-      <Button
-        variant="outline"
-        disabled={pending}
-        onClick={async () => {
-          setPending(true);
-          setError(undefined);
-          try {
-            window.location.assign(await createPortal({}));
-          } catch (e) {
-            setError(errorMessage(e));
-            setPending(false);
-          }
-        }}
-      >
-        {pending ? "Opening…" : "Manage billing"}
-      </Button>
+      <div className="flex flex-wrap justify-end gap-2">
+        {billing.canUpgrade && (
+          <UpgradeDialog>
+            <Button className="gap-2">
+              <Sparkles />
+              Upgrade to Pro
+            </Button>
+          </UpgradeDialog>
+        )}
+        {(billing.plan === "pro" || billing.hasPaystackSubscription) && (
+          <Button
+            variant="outline"
+            disabled={pending}
+            onClick={async () => {
+              setPending(true);
+              setError(undefined);
+              try {
+                const openPortal = billing.hasPaystackSubscription ? openPaystack : openStripe;
+                window.location.assign(await openPortal({}));
+              } catch (e) {
+                setError(errorMessage(e));
+                setPending(false);
+              }
+            }}
+          >
+            {pending ? "Opening…" : "Manage billing"}
+          </Button>
+        )}
+      </div>
       {error && <p className="mt-2 text-xs text-red-300">{error}</p>}
     </div>
   );
@@ -94,7 +97,7 @@ export function DeleteAccountButton() {
     <ConfirmButton
       label="Delete account"
       title="Delete your account?"
-      description="This permanently deletes your account, all conversations and your saved Target session, and cancels any subscription. This can’t be undone."
+      description="This permanently deletes your account and conversations and cancels your Simpi subscription."
       confirmLabel="Delete account"
       onConfirm={async () => {
         await user?.delete();

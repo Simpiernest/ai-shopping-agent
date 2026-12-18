@@ -14,21 +14,27 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { errorMessage } from "@/lib/convex";
+import { formatBillingPrice, usePaystackPlans } from "@/lib/paystack-pricing";
 import { cn } from "@/lib/utils";
 
-const features = ["200 agent runs per month", "Live browser view and takeover", "Your cart saved between chats", "Cancel anytime"];
+const features = ["200 agent runs per month", "Location and budget search", "Saved seller listings in chats", "Cancel anytime"];
 
 export function UpgradeDialog({ children }: { children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
   const [yearly, setYearly] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
-  const createCheckout = useAction(api.stripe.createCheckout);
+  const createCheckout = useAction(api.paystack.createCheckout);
+  const { plans, clearPlans } = usePaystackPlans(open);
+  const interval = yearly ? "year" : "month";
+  const price = plans?.[interval];
 
   async function continueToCheckout() {
+    if (!price || pending) return;
     setPending(true);
     setError(undefined);
     try {
-      window.location.assign(await createCheckout({ interval: yearly ? "year" : "month" }));
+      window.location.assign(await createCheckout({ interval, ...price }));
     } catch (e) {
       setError(errorMessage(e));
       setPending(false);
@@ -36,7 +42,13 @@ export function UpgradeDialog({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <Dialog>
+    <Dialog open={open} onOpenChange={(next) => {
+      setOpen(next);
+      if (!next) {
+        clearPlans();
+        setError(undefined);
+      }
+    }}>
       <DialogTrigger asChild>{children}</DialogTrigger>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
@@ -49,20 +61,28 @@ export function UpgradeDialog({ children }: { children: React.ReactNode }) {
             <button
               key={String(isYearly)}
               type="button"
+              aria-pressed={yearly === isYearly}
+              disabled={pending}
               onClick={() => setYearly(isYearly)}
               className={cn(
                 "rounded-full px-4 py-1.5 transition",
                 yearly === isYearly ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground",
               )}
             >
-              {isYearly ? "Yearly · 2 months free" : "Monthly"}
+              {isYearly ? "Yearly" : "Monthly"}
             </button>
           ))}
         </div>
 
-        <p className="flex items-baseline gap-2">
-          <span className="font-display text-4xl font-semibold">{yearly ? "$190" : "$19"}</span>
-          <span className="text-sm text-muted-foreground">{yearly ? "per year" : "per month"}</span>
+        <p className="flex flex-wrap items-baseline gap-2" aria-live="polite">
+          {price ? (
+            <>
+              <span className="font-display text-4xl font-semibold">{formatBillingPrice(price)}</span>
+              <span className="text-sm text-muted-foreground">{yearly ? "per year" : "per month"}</span>
+            </>
+          ) : (
+            <span className="text-sm text-muted-foreground">{plans === null ? "Prices are temporarily unavailable." : "Loading prices…"}</span>
+          )}
         </p>
 
         <ul className="space-y-2.5">
@@ -74,8 +94,8 @@ export function UpgradeDialog({ children }: { children: React.ReactNode }) {
           ))}
         </ul>
 
-        <Button size="lg" className="mt-2 h-11 w-full" disabled={pending} onClick={continueToCheckout}>
-          {pending ? "Opening checkout…" : "Continue to checkout"}
+        <Button size="lg" className="mt-2 h-11 w-full" disabled={!price || pending} onClick={continueToCheckout}>
+          {pending ? "Opening checkout…" : "Continue to Paystack"}
         </Button>
         {error && <p className="text-center text-xs text-red-300">{error}</p>}
       </DialogContent>

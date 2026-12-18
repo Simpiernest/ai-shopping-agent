@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalMutation, query } from "./_generated/server";
-import { billingPeriod, ensureUser, getUsage, getUser, RUN_LIMITS } from "./lib";
+import { billingPeriod, canStartPaystackSubscription, effectivePlan, ensureUser, getUsage, getUser, RUN_LIMITS } from "./lib";
 
 /** Plan and usage for the sidebar meter, composer and settings, plus the user's open browser. */
 export const me = query({
@@ -15,19 +15,25 @@ export const me = query({
   },
 });
 
+export const billing = query({
+  args: {},
+  handler: async (ctx) => {
+    const user = await getUser(ctx);
+    const plan = user ? effectivePlan(user, Date.now()) : "free";
+    return {
+      plan,
+      hasPaystackSubscription: !!user?.paystackSubscription,
+      canUpgrade: plan === "free" && (!user || canStartPaystackSubscription(user)),
+    };
+  },
+});
+
 /** For billing actions: the signed-in user's row, created if needed. */
 export const ensureForBilling = internalMutation({
   args: {},
   handler: async (ctx) => {
-    const { _id, email, plan, stripeCustomerId } = await ensureUser(ctx);
-    return { _id, email, plan, stripeCustomerId };
-  },
-});
-
-export const setStripeCustomer = internalMutation({
-  args: { userId: v.id("users"), customerId: v.string() },
-  handler: async (ctx, args) => {
-    await ctx.db.patch("users", args.userId, { stripeCustomerId: args.customerId });
+    const { _id, stripeCustomerId, stripeSubscriptionId, paystackSubscription } = await ensureUser(ctx);
+    return { _id, stripeCustomerId, stripeSubscriptionId, paystackCode: paystackSubscription?.code };
   },
 });
 
@@ -47,7 +53,7 @@ export const syncSubscription = internalMutation({
       .query("users")
       .withIndex("by_stripeCustomerId", (q) => q.eq("stripeCustomerId", customerId))
       .unique();
-    if (!user) return;
+    if (!user || user.paystackSubscription) return;
     await ctx.db.patch("users", user._id, {
       plan: subscription && PRO_STATUSES.has(subscription.status) ? "pro" : "free",
       stripeSubscriptionId: subscription?.id,
@@ -69,6 +75,9 @@ export const deleteAccount = internalMutation({
     if (!user) return;
     if (user.stripeSubscriptionId && user.subscriptionStatus !== "canceled") {
       await ctx.scheduler.runAfter(0, internal.stripe.cancelSubscription, { subscriptionId: user.stripeSubscriptionId });
+    }
+    if (user.paystackSubscription) {
+      await ctx.scheduler.runAfter(0, internal.paystack.cancelSubscription, { code: user.paystackSubscription.code });
     }
     if (user.browserbaseSessionId) await ctx.scheduler.runAfter(0, internal.agent.release, { sessionId: user.browserbaseSessionId });
     // ponytail: the Browserbase Context (saved cookies) is left behind; delete it here if that matters.

@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
-import { AccountRow, ConfirmButton, DeleteAccountButton, PlanActions } from "@/components/app/settings-parts";
+import { AccountRow, DeleteAccountButton, PlanActions } from "@/components/app/settings-parts";
 import { UsageMeter } from "@/components/app/usage-meter";
-import { targetSession } from "@/lib/fake-data";
 
-export const metadata: Metadata = { title: "Settings — Aisle" };
+export const metadata: Metadata = { title: "Settings — Simpi" };
 
 export default function SettingsPage() {
   return (
@@ -22,27 +21,7 @@ export default function SettingsPage() {
           </div>
         </Section>
 
-        <Section
-          title="Target session"
-          description="Your agent uses a private browser profile, so your cart (and sign-in, if you choose) carries over between chats."
-        >
-          <dl className="grid gap-4 text-sm sm:grid-cols-3">
-            <Detail label="Cart" value={`${targetSession.cartItems} item saved`} />
-            <Detail label="Signed in to Target" value={targetSession.signedIn ? "Yes" : "No"} />
-            <Detail label="Last used" value={targetSession.lastUsed} />
-          </dl>
-          {/* Browser integration: real values from the Browserbase Context, and reset deletes it. */}
-          <div className="mt-6">
-            <ConfirmButton
-              label="Reset Target session"
-              title="Reset your Target session?"
-              description="This clears your saved cart and signs your agent out of Target. Your conversations stay as they are."
-              confirmLabel="Reset session"
-            />
-          </div>
-        </Section>
-
-        <Section title="Delete account" description="Permanently delete your account, conversations and saved browser session.">
+        <Section title="Delete account" description="Permanently delete your account and conversations.">
           <DeleteAccountButton />
         </Section>
       </div>
@@ -57,14 +36,5 @@ function Section({ title, description, children }: { title: string; description?
       {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
       <div className="mt-5">{children}</div>
     </section>
-  );
-}
-
-function Detail({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="mt-1 font-medium">{value}</dd>
-    </div>
   );
 }

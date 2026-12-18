@@ -1,7 +1,11 @@
 export { cn } from "cn"
 
-export function formatPrice(price: number) {
-  return `$${price.toFixed(2)}`;
+export function formatPrice(price: number | null, currency = "USD") {
+  if (price === null) return "Check price with seller";
+  if (currency === "GHS") {
+    return `GH₵${price.toLocaleString("en-GH", { maximumFractionDigits: 2 })}`;
+  }
+  return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(price);
 }
 
 export function formatTime(ts: number) {

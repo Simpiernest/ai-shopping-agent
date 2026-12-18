@@ -1,11 +1,15 @@
+"use client";
+
 import Link from "next/link";
 import { Check } from "lucide-react";
+import { formatBillingPrice, usePaystackPlans } from "@/lib/paystack-pricing";
 import { SectionHeading } from "./section-heading";
 
-const freeFeatures = ["10 agent runs per month", "Live browser view", "Take control anytime", "Conversation history"];
+const freeFeatures = ["10 agent runs per month", "Location and budget search", "Direct links to sellers", "Conversation history"];
 const proFeatures = ["200 agent runs per month", "Everything in Free", "Monthly or yearly billing", "Cancel anytime"];
 
 export function Pricing() {
+  const { plans } = usePaystackPlans();
   return (
     // `group` + :has() lets the billing toggle switch prices without any JavaScript.
     <section id="pricing" className="group scroll-mt-16 border-y border-white/5 bg-surface/50 px-6 py-28 sm:py-36">
@@ -26,7 +30,7 @@ export function Pricing() {
         </label>
         <label className="cursor-pointer rounded-full px-5 py-2 text-muted-foreground transition has-checked:bg-foreground has-checked:text-background">
           <input type="radio" name="billing" id="yearly" className="sr-only" />
-          Yearly <span className="text-brand group-has-[#yearly:checked]:text-brand-strong">−2 months</span>
+          Yearly
         </label>
       </fieldset>
 
@@ -34,7 +38,7 @@ export function Pricing() {
         <article data-reveal className="flex flex-col rounded-2xl border border-white/8 bg-background p-8">
           <h3 className="font-display text-sm font-semibold uppercase tracking-[0.3em] text-muted-foreground">Free</h3>
           <p className="mt-5 flex items-baseline gap-2">
-            <span className="font-display text-5xl font-semibold">$0</span>
+            <span className="font-display text-5xl font-semibold">0</span>
             <span className="text-sm text-muted-foreground">forever</span>
           </p>
           <p className="mt-3 text-sm text-muted-foreground">For trying your agent on everyday finds.</p>
@@ -59,11 +63,17 @@ export function Pricing() {
               Most popular
             </span>
           </div>
-          <p className="mt-5 flex items-baseline gap-2">
-            <span className="font-display text-5xl font-semibold group-has-[#yearly:checked]:hidden">$19</span>
-            <span className="hidden font-display text-5xl font-semibold group-has-[#yearly:checked]:inline">$190</span>
-            <span className="text-sm text-muted-foreground group-has-[#yearly:checked]:hidden">per month</span>
-            <span className="hidden text-sm text-muted-foreground group-has-[#yearly:checked]:inline">per year</span>
+          <p className="mt-5 flex flex-wrap items-baseline gap-2" aria-live="polite">
+            {plans ? (
+              <>
+                <span className="font-display text-4xl font-semibold group-has-[#yearly:checked]:hidden">{formatBillingPrice(plans.month)}</span>
+                <span className="hidden font-display text-4xl font-semibold group-has-[#yearly:checked]:inline">{formatBillingPrice(plans.year)}</span>
+                <span className="text-sm text-muted-foreground group-has-[#yearly:checked]:hidden">per month</span>
+                <span className="hidden text-sm text-muted-foreground group-has-[#yearly:checked]:inline">per year</span>
+              </>
+            ) : (
+              <span className="text-sm text-muted-foreground">{plans === null ? "Prices are temporarily unavailable." : "Loading prices…"}</span>
+            )}
           </p>
           <p className="mt-3 text-sm text-muted-foreground">For people who’d rather never scroll a results page again.</p>
           <FeatureList items={proFeatures} />

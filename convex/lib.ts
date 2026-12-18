@@ -4,6 +4,16 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 
 export const RUN_LIMITS = { free: 10, pro: 200 } as const;
+const CLOSED_PAYSTACK_SUBSCRIPTIONS = new Set(["non-renewing", "cancelled", "canceled", "completed", "complete"]);
+
+export function canStartPaystackSubscription(user: Pick<Doc<"users">, "paystackSubscription" | "subscriptionStatus">) {
+  return !user.paystackSubscription || CLOSED_PAYSTACK_SUBSCRIPTIONS.has(user.subscriptionStatus ?? "");
+}
+
+export function effectivePlan(user: Doc<"users">, now: number) {
+  return user.paystackSubscription && (user.currentPeriodEnd ?? 0) <= now ? "free" : user.plan;
+}
+
 const RUNS_PER_HOUR = 20;
 // Convex kills actions after 10 minutes; a run still "running" past this lost its action.
 export const SEGMENT_TIMEOUT_MS = 11 * 60 * 1000;
@@ -60,7 +70,7 @@ export function addMonths(ts: number, months: number) {
 }
 
 /**
- * The monthly quota window. Pro is anchored on Stripe's billing period (so yearly plans still get
+ * The monthly quota window. Pro is anchored on the billing period (so yearly plans still get
  * monthly runs); Free restarts monthly from signup.
  */
 export function billingPeriod(user: Pick<Doc<"users">, "_creationTime" | "plan" | "currentPeriodStart">, now: number) {
@@ -73,14 +83,16 @@ export function billingPeriod(user: Pick<Doc<"users">, "_creationTime" | "plan" 
 }
 
 export async function getUsage(ctx: QueryCtx, user: Doc<"users">) {
-  const period = billingPeriod(user, Date.now());
+  const now = Date.now();
+  const plan = effectivePlan(user, now);
+  const period = billingPeriod({ ...user, plan }, now);
   const counted = await ctx.db
     .query("runs")
     .withIndex("by_user_counted", (q) =>
       q.eq("userId", user._id).eq("countsTowardQuota", true).gte("startedAt", period.start),
     )
     .collect();
-  return { plan: user.plan, used: counted.length, limit: RUN_LIMITS[user.plan], resetsAt: period.end };
+  return { plan, used: counted.length, limit: RUN_LIMITS[plan], resetsAt: period.end };
 }
 
 /** Checks the limits, then creates the run and its (empty) assistant message and starts the agent. */

@@ -2,12 +2,12 @@ import Link from "next/link";
 
 export function Logo({ href = "/" }: { href?: string }) {
   return (
-    <Link href={href} className="flex items-center gap-2.5" aria-label="Aisle home">
+    <Link href={href} className="flex items-center gap-2.5" aria-label="Simpi home">
       <svg viewBox="0 0 24 24" className="size-6" aria-hidden>
-        <path d="M12 2 2 22h4.5L12 10l5.5 12H22L12 2Z" fill="currentColor" />
-        <path d="M9.2 22 12 16l2.8 6H9.2Z" className="fill-brand" />
+        <path d="M19 5.5h-9a3.5 3.5 0 0 0 0 7h4a3.5 3.5 0 0 1 0 7H5" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" />
+        <path d="M5 19.5h4" className="stroke-brand" strokeWidth="3.5" strokeLinecap="round" />
       </svg>
-      <span className="font-display text-lg font-semibold tracking-[0.28em]">AISLE</span>
+      <span className="font-display text-lg font-semibold tracking-[0.28em] uppercase">Simpi</span>
     </Link>
   );
 }

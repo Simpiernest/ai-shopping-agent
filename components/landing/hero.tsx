@@ -41,8 +41,8 @@ export function Hero() {
             </span>
           </h1>
           <p className="animate-fade-up mt-7 max-w-md text-base leading-relaxed text-muted-foreground sm:text-lg [animation-delay:550ms]">
-            An AI that opens a real browser, searches the store for you, compares the options and
-            adds the best pick to your cart. You watch every click.
+            Tell Simpi what you want and how much you can spend. Search Ghanaian sellers for
+            food, clothing, and more, then order on the seller’s website.
           </p>
           <div className="animate-fade-up mt-10 flex flex-wrap gap-4 [animation-delay:700ms]">
             <Link
